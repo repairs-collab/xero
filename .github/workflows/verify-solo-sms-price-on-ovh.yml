@@ -1,0 +1,99 @@
+name: Verify Solo SMS price from the OVH worker
+
+on:
+  push:
+    branches: [codex/accountpulse-stripe-price-proof]
+    paths:
+      - .github/workflows/verify-solo-sms-price-on-ovh.yml
+      - deploy/ovh/verify-solo-sms-price.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accountpulse-ovh-release
+  cancel-in-progress: false
+
+jobs:
+  verify-price-on-ovh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Read the configured Stripe price from the healthy worker
+        env:
+          OVH_HOST: ${{ vars.OVH_HOST }}
+          OVH_PORT: ${{ vars.OVH_PORT }}
+          OVH_USER: ${{ vars.OVH_USER }}
+          OVH_SSH_PRIVATE_KEY: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          OVH_SSH_HOST_KEY: ${{ secrets.OVH_SSH_HOST_KEY }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [[ "$OVH_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ &&
+             "$OVH_PORT" =~ ^[1-9][0-9]{0,4}$ &&
+             "$OVH_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ &&
+             -n "$OVH_SSH_PRIVATE_KEY" && -n "$OVH_SSH_HOST_KEY" ]] || exit 1
+          work=$(mktemp -d)
+          trap 'rm -f -- "$work/key" "$work/known_hosts" "$work/probe.py"; rmdir -- "$work"' EXIT
+          printf '%s\n' "$OVH_SSH_PRIVATE_KEY" > "$work/key"
+          printf '%s\n' "$OVH_SSH_HOST_KEY" > "$work/known_hosts"
+          node --check deploy/ovh/verify-solo-sms-price.mjs
+          {
+            printf 'encoded = b"'
+            base64 -w0 deploy/ovh/verify-solo-sms-price.mjs
+            printf '"\n'
+            cat <<'PY'
+          import base64
+          import re
+          import subprocess
+
+          docker = ("/usr/bin/docker", "--host", "unix:///var/run/docker.sock")
+          try:
+              worker = subprocess.run(
+                  (*docker, "inspect", "--type", "container", "--format",
+                   "{{.Id}} {{.Config.Image}} {{.State.Health.Status}}", "bc5000-worker"),
+                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                  check=True, timeout=8,
+              ).stdout.decode("ascii").strip()
+              matched = re.fullmatch(
+                  r"([a-f0-9]{64}) accountpulse-worker:[a-f0-9]{40} healthy", worker
+              )
+              if not matched:
+                  raise ValueError()
+              proof = subprocess.run(
+                  (*docker, "exec", "-i", matched[1], "node", "--input-type=module", "-"),
+                  input=base64.b64decode(encoded, validate=True), timeout=25,
+                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+              )
+              answer = proof.stdout.decode("ascii").strip()
+              if not re.fullmatch(
+                  r"STRIPE_(?:LIVE_SOLO_OVERAGE_AUD_11_CENTS_TAX_EXCLUSIVE_VERIFIED|"
+                  r"LIVE_SOLO_OVERAGE_AUD_11_CENTS_TAX_BEHAVIOR_UNVERIFIED|"
+                  r"PRICE_LOOKUP_HTTP_[1-5][0-9]{2}|PRICE_CONFIGURATION_UNAVAILABLE|"
+                  r"PRICE_LOOKUP_UNAVAILABLE|PRICE_DOES_NOT_MATCH_SOLO_OVERAGE)",
+                  answer,
+              ):
+                  raise ValueError()
+              print(answer)
+              raise SystemExit(proof.returncode)
+          except (OSError, ValueError, subprocess.SubprocessError):
+              print("STRIPE_OVH_WORKER_PROOF_UNAVAILABLE")
+              raise SystemExit(1) from None
+          PY
+          } > "$work/probe.py"
+          status=0
+          result=$(timeout --kill-after=5s 50s ssh -F /dev/null -T -i "$work/key" -p "$OVH_PORT" \
+            -o "UserKnownHostsFile=$work/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o BatchMode=yes \
+            -o IdentitiesOnly=yes -o IdentityAgent=none -o ConnectTimeout=8 \
+            "$OVH_USER@$OVH_HOST" 'sudo -n /usr/bin/python3 -' < "$work/probe.py" 2>/dev/null) || status=$?
+          if [[ "$result" =~ ^STRIPE_[A-Z0-9_]+$ ]]; then
+            printf '%s\n' "$result"
+            exit "$status"
+          fi
+          echo 'STRIPE_OVH_WORKER_PROOF_UNAVAILABLE'
+          exit 1
