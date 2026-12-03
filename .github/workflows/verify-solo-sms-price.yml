@@ -28,7 +28,7 @@ jobs:
           import json
           import os
           import re
-          from urllib.error import URLError
+          from urllib.error import HTTPError, URLError
           from urllib.request import HTTPRedirectHandler, Request, build_opener
 
           class RefuseRedirects(HTTPRedirectHandler):
@@ -49,6 +49,9 @@ jobs:
               try:
                   with build_opener(RefuseRedirects()).open(request, timeout=12) as response:
                       price = json.loads(response.read(32769))
+              except HTTPError as error:
+                  print(f"STRIPE_PRICE_LOOKUP_HTTP_{error.code:d}")
+                  return 1
               except (OSError, URLError, ValueError):
                   print("STRIPE_PRICE_LOOKUP_UNAVAILABLE")
                   return 1
