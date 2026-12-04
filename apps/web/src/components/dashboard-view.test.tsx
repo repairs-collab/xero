@@ -9,7 +9,7 @@ const model: DashboardModel = {
   awaitingApproval: 2,
   pausedCustomers: 1,
   openEscalations: 1,
-  paidAfterReminders: '$500',
+  recoveryObservedCount: 4,
   lastXeroSync: '11 Nov 2026, 9:00 am',
   xeroSyncHealth: 'CURRENT',
   messagingHealthy: true,
@@ -18,6 +18,19 @@ const model: DashboardModel = {
 };
 
 describe('dashboard support', () => {
+  it('shows a recovery count without misrepresenting the invoice face value or untracked SMS checkout as payments', () => {
+    const markup = renderToStaticMarkup(
+      <DashboardView model={{ ...model, recoveryObservedCount: 7 }} />
+    );
+
+    expect(markup).toContain('Recovery');
+    expect(markup).toContain('Paid status observed after an SMS');
+    expect(markup).toContain('>7<');
+    expect(markup).toContain('Not tracked');
+    expect(markup).toContain('href="/reports"');
+    expect(markup).not.toContain('Recovered because of reminders');
+  });
+
   it('shows provider-neutral AccountPulse messaging health', () => {
     const markup = renderToStaticMarkup(<DashboardView model={model} />);
 

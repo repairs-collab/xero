@@ -14,7 +14,7 @@ describe('DashboardView', () => {
           awaitingApproval: 7,
           pausedCustomers: 3,
           openEscalations: 2,
-          paidAfterReminders: '$12,400',
+          recoveryObservedCount: 12,
           lastXeroSync: '18 Sep 2026, 10:05 am',
           xeroSyncHealth: 'CURRENT',
           messagingHealthy: true,
@@ -28,7 +28,7 @@ describe('DashboardView', () => {
     expect(html).toContain('Awaiting approval');
     expect(html).toContain('Today&#x27;s action ledger');
     expect(html).toContain('Review reminders');
-    expect(html).toContain('Paid after reminders');
+    expect(html).toContain('Paid status observed after an SMS');
     expect(html).not.toContain('Recovered because of reminders');
     expect(html).toContain('Xero sync up to date');
     expect(html).toContain('AccountPulse messaging ready');
