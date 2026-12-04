@@ -516,6 +516,7 @@ const seedTrialOrganisation = async (label: string) => {
 describe('PostgresPlatformAdminRepository mutations', () => {
   it('extends a trial without resetting its allowance period and audits atomically', async () => {
     const seeded = await seedTrialOrganisation('Trial extension target');
+    const mutationAt = new Date('2026-11-11T00:00:00.000Z');
     await client.db.insert(smsUsageLedger).values([
       {
         organisationId: seeded.organisationId,
@@ -542,7 +543,7 @@ describe('PostgresPlatformAdminRepository mutations', () => {
       newEnd: new Date('2026-11-30T00:00:00.000Z'),
       expectedUpdatedAt: seeded.updatedAt,
       reason: 'Approved beta extension',
-      now: new Date('2026-11-11T00:00:00.000Z')
+      now: mutationAt
     });
 
     expect(result).toMatchObject({ ok: true });
@@ -555,9 +556,9 @@ describe('PostgresPlatformAdminRepository mutations', () => {
       trialEndsAt: new Date('2026-11-30T00:00:00.000Z')
     });
     await expect(
-      new PostgresSmsCommerceRepository(client.db).loadUsage(
-        seeded.organisationId
-      )
+      new PostgresSmsCommerceRepository(client.db, {
+        now: () => mutationAt
+      }).loadUsage(seeded.organisationId)
     ).resolves.toMatchObject({ committedParts: 23, reservedParts: 0 });
     expect(result).toMatchObject({
       ok: true,
