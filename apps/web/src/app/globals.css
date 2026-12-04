@@ -345,6 +345,7 @@ h1 { font-family:inherit; color:var(--navy); font-size:44px; line-height:1.06; f
 .recovery-range .button, .recovery-pagination .button { text-decoration: none; }
 .recovery-sync, .recovery-note, .recovery-pagination span { color: var(--muted); font-size: 12px; line-height: 1.55; }
 .recovery-note { margin: 16px 0 0; }
+.recovery-sync-warning { padding: 10px 12px; border-left: 3px solid #956324; background: #fff8ea; color: #73551d; }
 .recovery-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0 0; }
 .recovery-metrics > div { padding: 15px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; }
 .recovery-metrics dt { color: var(--muted); font-size: 12px; font-weight: 700; }

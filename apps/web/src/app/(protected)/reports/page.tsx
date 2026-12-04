@@ -1,11 +1,13 @@
 import { authorise } from '@bc5000/auth';
 import {
   organisations,
+  providerConnections,
   RECOVERY_REPORT_MAX_OFFSET,
   RECOVERY_REPORT_PAGE_LIMIT,
-  RecoveryReportRepository
+  RecoveryReportRepository,
+  xeroConnections
 } from '@bc5000/db/web';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
@@ -13,7 +15,7 @@ import { RecoveryReportsView } from '../../../components/recovery-reports-view.j
 import { LegalAcceptanceRequired } from '../../../server/legal-acceptance.js';
 import { recoveryReportWindow, type RecoveryReportDays } from '../../../server/recovery-report-window.js';
 import { getDatabaseClient, requireWebAcceptedSession } from '../../../server/runtime.js';
-import { formatLastXeroSync } from '../../../server/xero-sync-health.js';
+import { formatLastXeroSync, getXeroSyncHealth } from '../../../server/xero-sync-health.js';
 
 type SearchParameters = Record<string, string | string[] | undefined>;
 
@@ -42,19 +44,35 @@ export default async function RecoveryReportsPage({
     : 1;
   const page = Math.min(requestedPage, maximumPage);
   const offset = (page - 1) * pageSize;
-  const window = recoveryReportWindow(new Date(), days);
+  const now = new Date();
+  const window = recoveryReportWindow(now, days);
   const database = getDatabaseClient().db;
   const [[workspace], report] = await Promise.all([
     database.select({
       timeZone: organisations.timeZone,
-      lastXeroSync: organisations.lastSuccessfulSyncAt
-    }).from(organisations).where(eq(organisations.id, organisationId)).limit(1),
+      lastXeroSync: organisations.lastSuccessfulSyncAt,
+      edition: organisations.edition,
+      oauthStatus: xeroConnections.status,
+      legacyEnabled: providerConnections.enabled
+    }).from(organisations)
+      .leftJoin(xeroConnections, eq(xeroConnections.organisationId, organisations.id))
+      .leftJoin(providerConnections, and(
+        eq(providerConnections.organisationId, organisations.id),
+        eq(providerConnections.provider, 'XERO')
+      ))
+      .where(eq(organisations.id, organisationId)).limit(1),
     new RecoveryReportRepository(database).report(organisationId, window, {
       limit: pageSize,
       offset
     })
   ]);
   if (workspace === undefined) throw new Error('Organisation not found');
+  const xeroSyncHealth = getXeroSyncHealth({
+    edition: workspace.edition,
+    oauthStatus: workspace.oauthStatus,
+    legacyEnabled: workspace.legacyEnabled === true,
+    lastSuccessfulSyncAt: workspace.lastXeroSync
+  }, now);
 
   return (
     <RecoveryReportsView
@@ -63,8 +81,10 @@ export default async function RecoveryReportsPage({
       page={page}
       pageSize={pageSize}
       hasNextPage={page < maximumPage && offset + pageSize < report.total}
+      visibleLimit={RECOVERY_REPORT_MAX_OFFSET + pageSize}
       hasSyncHistory={workspace.lastXeroSync !== null || report.total > 0}
       lastXeroSync={formatLastXeroSync(workspace.lastXeroSync, workspace.timeZone)}
+      xeroSyncHealth={xeroSyncHealth}
       timeZone={workspace.timeZone}
     />
   );

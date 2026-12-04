@@ -2,6 +2,7 @@ import type { RecoveryReport } from '@bc5000/db/web';
 import Link from 'next/link';
 
 import type { RecoveryReportDays } from '../server/recovery-report-window.js';
+import { xeroSyncHealthCopy, type XeroSyncHealth } from '../server/xero-sync-health.js';
 
 const quantity = new Intl.NumberFormat('en-AU');
 const reportHref = (days: RecoveryReportDays, page: number) =>
@@ -13,8 +14,10 @@ export function RecoveryReportsView({
   page,
   pageSize,
   hasNextPage,
+  visibleLimit,
   hasSyncHistory,
   lastXeroSync,
+  xeroSyncHealth,
   timeZone
 }: {
   report: RecoveryReport;
@@ -22,10 +25,14 @@ export function RecoveryReportsView({
   page: number;
   pageSize: number;
   hasNextPage: boolean;
+  visibleLimit: number;
   hasSyncHistory: boolean;
   lastXeroSync: string;
+  xeroSyncHealth: XeroSyncHealth;
   timeZone: string;
 }) {
+  const isCurrent = xeroSyncHealth === 'CURRENT';
+  const visibleTotal = Math.min(visibleLimit, report.total);
   const time = new Intl.DateTimeFormat('en-AU', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -53,6 +60,12 @@ export function RecoveryReportsView({
           </div>
           <span className="recovery-sync">Last successful Xero sync: <strong>{lastXeroSync}</strong></span>
         </div>
+        {!isCurrent && (
+          <p className="recovery-note recovery-sync-warning">
+            <strong>{xeroSyncHealthCopy[xeroSyncHealth].label}.</strong>
+            {' '}Results may be incomplete. {xeroSyncHealthCopy[xeroSyncHealth].description}
+          </p>
+        )}
         <dl className="recovery-metrics">
           <div>
             <dt>Paid status observed after an SMS</dt>
@@ -82,11 +95,19 @@ export function RecoveryReportsView({
             <p>Showing the Xero paid status observed in AccountPulse, not the actual payment time ({timeZone}).</p>
           </div>
         </div>
+        {visibleTotal < report.total && (
+          <p className="recovery-note">
+            Invoice details are limited to the most recent {quantity.format(visibleTotal)} of {quantity.format(report.total)} matches.
+            {' '}Choose a shorter reporting period to narrow the list.
+          </p>
+        )}
         {report.rows.length === 0 ? (
           <p className="recovery-note">
             {hasSyncHistory
               ? report.total === 0
-                ? 'No invoices match this period.'
+                ? isCurrent
+                  ? 'No invoices match this period.'
+                  : 'No invoices match this period in the available data.'
                 : 'No invoices on this page. Choose a reporting period to start again.'
               : 'The report will be available after a successful Xero sync.'}
           </p>
@@ -123,7 +144,7 @@ export function RecoveryReportsView({
             )}
             {report.rows.length > 0 && (
               <span>
-                {quantity.format((page - 1) * pageSize + 1)} to {quantity.format((page - 1) * pageSize + report.rows.length)} of {quantity.format(report.total)}
+                {quantity.format((page - 1) * pageSize + 1)} to {quantity.format((page - 1) * pageSize + report.rows.length)} of {quantity.format(visibleTotal)}
               </span>
             )}
             {hasNextPage && (
