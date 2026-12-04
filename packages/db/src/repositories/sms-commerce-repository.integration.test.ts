@@ -105,6 +105,74 @@ const seedOutbound = async (organisationId: string) => {
   return outbound.id;
 };
 
+const seedDueOverageStatement = async (input: {
+  organisationId: string;
+  billingPeriodStart: Date;
+  billingPeriodEnd: Date;
+}) => {
+  await client.db
+    .insert(smsAllowanceSettings)
+    .values({
+      organisationId: input.organisationId,
+      includedParts: 1,
+      warningPercent: 80,
+      overageEnabled: true,
+      overageCapCents: null,
+      overageCentsPerPart: 11
+    })
+    .onConflictDoNothing({ target: smsAllowanceSettings.organisationId });
+  const [statement] = await client.db
+    .insert(smsOverageStatements)
+    .values({
+      organisationId: input.organisationId,
+      stripeCustomerId: `cus_${input.organisationId}`,
+      stripeSubscriptionId: `sub_${input.organisationId}`,
+      billingPeriodStart: input.billingPeriodStart,
+      billingPeriodEnd: input.billingPeriodEnd,
+      committedParts: 2,
+      includedParts: 1,
+      billableParts: 1,
+      unitCents: 11,
+      subtotalCents: 11
+    })
+    .returning({ id: smsOverageStatements.id });
+  if (statement === undefined) throw new Error('statement not created');
+  return statement;
+};
+
+const seedCommittedPeriodUsage = async (input: {
+  organisationId: string;
+  billingPeriodStart: Date;
+  billingPeriodEnd: Date;
+  partCount: number;
+}) => {
+  const outboundMessageId = await seedOutbound(input.organisationId);
+  await client.db.insert(smsUsageLedger).values([
+    {
+      organisationId: input.organisationId,
+      billingPeriodStart: input.billingPeriodStart,
+      billingPeriodEnd: input.billingPeriodEnd,
+      outboundMessageId,
+      source: 'MANUAL_REMINDER',
+      entryType: 'RESERVE',
+      partDelta: input.partCount,
+      idempotencyKey: `${outboundMessageId}:reserve`,
+      occurredAt: input.billingPeriodEnd
+    },
+    {
+      organisationId: input.organisationId,
+      billingPeriodStart: input.billingPeriodStart,
+      billingPeriodEnd: input.billingPeriodEnd,
+      outboundMessageId,
+      source: 'MANUAL_REMINDER',
+      entryType: 'COMMIT',
+      partDelta: input.partCount,
+      idempotencyKey: `${outboundMessageId}:commit`,
+      occurredAt: input.billingPeriodEnd
+    }
+  ]);
+};
+
 describe('PostgresSmsCommerceRepository', () => {
   it('bills only committed pooled segments above the workspace allowance', async () => {
     const pooledPeriodStart = new Date('2027-01-01T00:00:00.000Z');
@@ -638,6 +706,144 @@ describe('PostgresSmsCommerceRepository', () => {
       attemptCount: 2,
       lastErrorCode: null
     });
+  });
+
+  it('skips a due statement with active reservations so a later tenant can be invoiced', async () => {
+    const blockedOrganisationId = await seedPaidOrganisation();
+    const readyOrganisationId = await seedPaidOrganisation();
+    const blockedPeriodStart = new Date('2026-10-01T00:00:00.000Z');
+    const blockedPeriodEnd = new Date('2026-11-01T00:00:00.000Z');
+    const readyPeriodStart = new Date('2026-11-01T00:00:00.000Z');
+    const readyPeriodEnd = new Date('2026-12-01T00:00:00.000Z');
+
+    const blockedStatement = await seedDueOverageStatement({
+      organisationId: blockedOrganisationId,
+      billingPeriodStart: blockedPeriodStart,
+      billingPeriodEnd: blockedPeriodEnd
+    });
+
+    await seedCommittedPeriodUsage({
+      organisationId: blockedOrganisationId,
+      billingPeriodStart: blockedPeriodStart,
+      billingPeriodEnd: blockedPeriodEnd,
+      partCount: 2
+    });
+    const blockedReservedOutboundId = await seedOutbound(
+      blockedOrganisationId
+    );
+    await client.db.insert(smsUsageLedger).values({
+      organisationId: blockedOrganisationId,
+      billingPeriodStart: blockedPeriodStart,
+      billingPeriodEnd: blockedPeriodEnd,
+      outboundMessageId: blockedReservedOutboundId,
+      source: 'MANUAL_REMINDER',
+      entryType: 'RESERVE',
+      partDelta: 1,
+      idempotencyKey: `${blockedReservedOutboundId}:reserve`,
+      occurredAt: blockedPeriodEnd
+    });
+
+    const readyStatement = await seedDueOverageStatement({
+      organisationId: readyOrganisationId,
+      billingPeriodStart: readyPeriodStart,
+      billingPeriodEnd: readyPeriodEnd
+    });
+
+    await seedCommittedPeriodUsage({
+      organisationId: readyOrganisationId,
+      billingPeriodStart: readyPeriodStart,
+      billingPeriodEnd: readyPeriodEnd,
+      partCount: 2
+    });
+
+    await expect(
+      repository.claimDueOverageStatement(
+        readyPeriodEnd,
+        15 * 60 * 1_000
+      )
+    ).resolves.toMatchObject({
+      id: readyStatement.id,
+      organisationId: readyOrganisationId,
+      status: 'PROCESSING',
+      attemptCount: 1
+    });
+    await expect(
+      client.db.query.smsOverageStatements.findFirst({
+        where: (table, { eq }) => eq(table.id, blockedStatement.id)
+      })
+    ).resolves.toMatchObject({ status: 'OPEN', attemptCount: 0 });
+  });
+
+  it('skips a due statement whose allowance period is locked by an in-flight send', async () => {
+    const blockedOrganisationId = await seedPaidOrganisation();
+    const readyOrganisationId = await seedPaidOrganisation();
+    const blockedPeriodStart = new Date('2026-08-01T00:00:00.000Z');
+    const blockedPeriodEnd = new Date('2026-09-01T00:00:00.000Z');
+    const readyPeriodStart = new Date('2026-09-01T00:00:00.000Z');
+    const readyPeriodEnd = new Date('2026-10-01T00:00:00.000Z');
+    const blockedStatement = await seedDueOverageStatement({
+      organisationId: blockedOrganisationId,
+      billingPeriodStart: blockedPeriodStart,
+      billingPeriodEnd: blockedPeriodEnd
+    });
+    const readyStatement = await seedDueOverageStatement({
+      organisationId: readyOrganisationId,
+      billingPeriodStart: readyPeriodStart,
+      billingPeriodEnd: readyPeriodEnd
+    });
+    const blockedOutboundMessageId = await seedOutbound(blockedOrganisationId);
+    const lockHeld = Promise.withResolvers<void>();
+    const releaseLock = Promise.withResolvers<void>();
+    const inFlightSend = client.db.transaction(async (transaction) => {
+      await transaction
+        .select({ organisationId: smsAllowanceSettings.organisationId })
+        .from(smsAllowanceSettings)
+        .where(
+          eq(smsAllowanceSettings.organisationId, blockedOrganisationId)
+        )
+        .for('update');
+      await transaction.insert(smsUsageLedger).values({
+        organisationId: blockedOrganisationId,
+        billingPeriodStart: blockedPeriodStart,
+        billingPeriodEnd: blockedPeriodEnd,
+        outboundMessageId: blockedOutboundMessageId,
+        source: 'MANUAL_REMINDER',
+        entryType: 'RESERVE',
+        partDelta: 1,
+        idempotencyKey: `${blockedOutboundMessageId}:reserve`,
+        occurredAt: blockedPeriodEnd
+      });
+      lockHeld.resolve();
+      await releaseLock.promise;
+    });
+
+    await Promise.race([
+      lockHeld.promise,
+      inFlightSend.then(() => {
+        throw new Error('in-flight send completed before claim');
+      })
+    ]);
+    try {
+      await expect(
+        repository.claimDueOverageStatement(
+          periodEnd,
+          15 * 60 * 1_000
+        )
+      ).resolves.toMatchObject({
+        id: readyStatement.id,
+        organisationId: readyOrganisationId,
+        status: 'PROCESSING',
+        attemptCount: 1
+      });
+      await expect(
+        client.db.query.smsOverageStatements.findFirst({
+          where: (table, { eq }) => eq(table.id, blockedStatement.id)
+        })
+      ).resolves.toMatchObject({ status: 'OPEN', attemptCount: 0 });
+    } finally {
+      releaseLock.resolve();
+      await inFlightSend;
+    }
   });
 
   it('allows an idempotent retry of an approved over-limit reservation', async () => {

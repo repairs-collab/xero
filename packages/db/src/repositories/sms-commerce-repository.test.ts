@@ -358,7 +358,9 @@ describe('PostgresSmsCommerceRepository SMS allowance', () => {
         { entryType: 'RESERVE', partDelta: 40 }
       ]
     });
-    const repository = new PostgresSmsCommerceRepository({} as never);
+    const repository = new PostgresSmsCommerceRepository({} as never, {
+      now: () => now
+    });
 
     await expect(repository.loadUsage('org-solo', executor)).resolves.toEqual({
       billingPeriodStart: periodStart,

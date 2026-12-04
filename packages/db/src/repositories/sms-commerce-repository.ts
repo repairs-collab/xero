@@ -6,6 +6,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  notExists,
   or,
   sql
 } from 'drizzle-orm';
@@ -731,21 +732,54 @@ export class PostgresSmsCommerceRepository {
       );
     }
     const staleBefore = new Date(now.getTime() - processingStaleAfterMs);
-    const [candidate] = await executor
-      .select()
+    const claimableStatus = or(
+      inArray(smsOverageStatements.status, ['OPEN', 'FAILED']),
+      and(
+        eq(smsOverageStatements.status, 'PROCESSING'),
+        or(
+          isNull(smsOverageStatements.lastAttemptAt),
+          lte(smsOverageStatements.lastAttemptAt, staleBefore)
+        )
+      )
+    );
+    const [candidateKey] = await executor
+      .select({ id: smsOverageStatements.id })
       .from(smsOverageStatements)
+      .innerJoin(
+        smsAllowanceSettings,
+        eq(
+          smsAllowanceSettings.organisationId,
+          smsOverageStatements.organisationId
+        )
+      )
       .where(
         and(
           lte(smsOverageStatements.billingPeriodEnd, now),
-          or(
-            inArray(smsOverageStatements.status, ['OPEN', 'FAILED']),
-            and(
-              eq(smsOverageStatements.status, 'PROCESSING'),
-              or(
-                isNull(smsOverageStatements.lastAttemptAt),
-                lte(smsOverageStatements.lastAttemptAt, staleBefore)
+          claimableStatus,
+          notExists(
+            executor
+              .select({ organisationId: smsUsageLedger.organisationId })
+              .from(smsUsageLedger)
+              .where(
+                and(
+                  eq(
+                    smsUsageLedger.organisationId,
+                    smsOverageStatements.organisationId
+                  ),
+                  eq(
+                    smsUsageLedger.billingPeriodStart,
+                    smsOverageStatements.billingPeriodStart
+                  ),
+                  eq(
+                    smsUsageLedger.billingPeriodEnd,
+                    smsOverageStatements.billingPeriodEnd
+                  )
+                )
               )
-            )
+              .groupBy(smsUsageLedger.organisationId)
+              .having(
+                sql`sum(case when ${smsUsageLedger.entryType} = 'RESERVE' then ${smsUsageLedger.partDelta} when ${smsUsageLedger.entryType} = 'COMMIT' then -${smsUsageLedger.partDelta} when ${smsUsageLedger.entryType} = 'RELEASE' then ${smsUsageLedger.partDelta} else 0 end) <> 0`
+              )
           )
         )
       )
@@ -753,7 +787,21 @@ export class PostgresSmsCommerceRepository {
         asc(smsOverageStatements.billingPeriodEnd),
         asc(smsOverageStatements.createdAt)
       )
-      .for('update', { skipLocked: true })
+      .for('update', { of: smsAllowanceSettings, skipLocked: true })
+      .limit(1);
+    if (candidateKey === undefined) return null;
+
+    const [candidate] = await executor
+      .select()
+      .from(smsOverageStatements)
+      .where(
+        and(
+          eq(smsOverageStatements.id, candidateKey.id),
+          lte(smsOverageStatements.billingPeriodEnd, now),
+          claimableStatus
+        )
+      )
+      .for('update')
       .limit(1);
     if (candidate === undefined) return null;
 
