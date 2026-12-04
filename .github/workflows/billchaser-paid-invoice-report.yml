@@ -1,0 +1,114 @@
+name: Bill Chaser private paid-invoice report
+
+on:
+  push:
+    branches: [codex/billchaser-paid-invoice-report]
+    paths: [.github/billchaser-paid-invoice-report.request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accountpulse-ovh-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: production
+    env:
+      OVH_HOST: ${{ vars.OVH_HOST }}
+      OVH_PORT: ${{ vars.OVH_PORT }}
+      OVH_USER: ${{ vars.OVH_USER }}
+      OVH_DEPLOY_PATH: ${{ vars.OVH_DEPLOY_PATH }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Stage a private report on OVH for direct owner retrieval
+        env:
+          OVH_SSH_PRIVATE_KEY: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          OVH_SSH_HOST_KEY: ${{ secrets.OVH_SSH_HOST_KEY }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          fail() { echo 'The private report request could not complete.' >&2; exit 1; }
+          request_file=.github/billchaser-paid-invoice-report.request
+          [[ -f "$request_file" && ! -L "$request_file" && $(wc -c < "$request_file") -le 1024 ]] || fail
+          mapfile -t request < <(tr -d '\r' < "$request_file")
+          operation=${request[0]:-}
+          nonce=${request[1]:-}
+          [[ "$nonce" =~ ^[0-9a-f]{24}$ &&
+             "$OVH_USER" =~ ^[a-z_][a-z0-9_-]*$ &&
+             "$OVH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ &&
+             "$OVH_PORT" =~ ^[1-9][0-9]{0,4}$ && "$OVH_PORT" -le 65535 &&
+             "$OVH_DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ &&
+             "$OVH_DEPLOY_PATH" != *//* && "$OVH_DEPLOY_PATH" != */ &&
+             ! "$OVH_DEPLOY_PATH" =~ (^|/)\.\.?(/|$) &&
+             -n "$OVH_SSH_PRIVATE_KEY" && -n "$OVH_SSH_HOST_KEY" ]] || fail
+          if [[ "$operation" == cleanup ]]; then
+            [[ "${#request[@]}" == 2 ]] || fail
+          else
+            recipient=${request[2]:-}
+            ssh_public=${request[3]:-}
+            [[ "$operation" == stage && "${#request[@]}" == 4 &&
+               "$recipient" =~ ^age1[0-9a-z]{58}$ &&
+               "$ssh_public" =~ ^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]] || fail
+          fi
+
+          work=$(mktemp -d)
+          remote_created=0
+          wrapper=billchaser-paid-invoice-transfer.py
+          producer=billchaser-paid-invoice-report.py
+          endpoint="$OVH_USER@$OVH_HOST"
+          remote="$OVH_DEPLOY_PATH/.billchaser-report-$nonce"
+          printf '%s\n' "$OVH_SSH_PRIVATE_KEY" > "$work/ovh-key"
+          printf '%s\n' "$OVH_SSH_HOST_KEY" > "$work/known_hosts"
+          options=(-F /dev/null -i "$work/ovh-key" -o "UserKnownHostsFile=$work/known_hosts"
+            -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o LogLevel=ERROR
+            -o ConnectTimeout=10 -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none)
+          remote_ssh=(ssh -n -T "${options[@]}" -p "$OVH_PORT" "$endpoint")
+          remote_cleanup() {
+            "${remote_ssh[@]}" "if test -f '$remote/$wrapper'; then /usr/bin/python3 -I '$remote/$wrapper' cleanup '$OVH_DEPLOY_PATH' '$nonce'; elif test -d '$remote'; then rm -f -- '$remote/age' '$remote/$producer'; rmdir -- '$remote'; fi" </dev/null >/dev/null 2>&1
+          }
+          finish() {
+            if [[ "$remote_created" == 1 ]]; then remote_cleanup || true; fi
+            rm -f -- "$work/ovh-key" "$work/known_hosts" "$work/age.tar.gz" "$work/age" "$work/age-keygen" "$work/metadata"
+            rmdir -- "$work"
+          }
+          trap finish EXIT
+          trap 'exit 1' HUP INT TERM
+          if [[ "$operation" == cleanup ]]; then
+            remote_cleanup || fail
+            echo 'Private report stage removed or already absent.'
+            exit
+          fi
+
+          [[ -f "deploy/ovh/$producer" && ! -L "deploy/ovh/$producer" ]] || fail
+          curl --fail --silent --show-error --location --max-time 45 \
+            https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz \
+            --output "$work/age.tar.gz"
+          printf '%s  %s\n' cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10 "$work/age.tar.gz" |
+            sha256sum --check --status
+          tar -xOzf "$work/age.tar.gz" age/age > "$work/age"
+          tar -xOzf "$work/age.tar.gz" age/age-keygen > "$work/age-keygen"
+          chmod 700 "$work/age" "$work/age-keygen"
+          python3 deploy/ovh/billchaser-paid-invoice-transfer.test.py "$work/age" "$work/age-keygen"
+
+          # Preflight against the canonical deploy directory before creating an isolated stage.
+          "${remote_ssh[@]}" "umask 077; test \"\$(realpath -e -- '$OVH_DEPLOY_PATH')\" = '$OVH_DEPLOY_PATH' && mkdir -m 700 -- '$remote'" >/dev/null 2>&1 || fail
+          remote_created=1
+          scp "${options[@]}" -P "$OVH_PORT" "$work/age" "deploy/ovh/$wrapper" "deploy/ovh/$producer" "$endpoint:$remote/" >/dev/null 2>&1 || fail
+          # Stage mode never outputs report bytes. Also withhold unexpected banners or errors from logs.
+          "${remote_ssh[@]}" "chmod 700 '$remote/age' && /usr/bin/python3 -I '$remote/$wrapper' stage '$OVH_DEPLOY_PATH' '$nonce' '$recipient' '$ssh_public'" 2>/dev/null |
+            (
+              IFS= read -r -n 100 hash_line &&
+              IFS= read -r -n 100 expires_line &&
+              [[ "$hash_line" =~ ^ciphertext_sha256=[0-9a-f]{64}$ &&
+                 "$expires_line" =~ ^expires_utc=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] &&
+              ! IFS= read -r -n 1 unexpected &&
+              printf '%s\n' "$hash_line" "$expires_line"
+            ) > "$work/metadata" || fail
+          remote_created=0
+          cat "$work/metadata"
