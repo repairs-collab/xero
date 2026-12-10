@@ -3,6 +3,7 @@
 import {
   ArrowRightStartOnRectangleIcon,
   BoltIcon,
+  ChartBarIcon,
   BuildingOffice2Icon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
@@ -22,6 +23,7 @@ import type { ReactNode } from 'react';
 
 const navigation = [
   ['Overview', '/', HomeIcon],
+  ['Reports', '/reports', ChartBarIcon],
   ['Approvals', '/approvals', CheckCircleIcon],
   ['Inbox', '/inbox', ChatBubbleLeftRightIcon],
   ['Outbox', '/outbox', PaperAirplaneIcon],

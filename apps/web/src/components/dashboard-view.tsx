@@ -19,7 +19,7 @@ export interface DashboardModel {
   awaitingApproval: number;
   pausedCustomers: number;
   openEscalations: number;
-  paidAfterReminders: string;
+  recoveryObservedCount: number | null;
   lastXeroSync: string;
   xeroSyncHealth: XeroSyncHealth;
   messagingHealthy: boolean;
@@ -95,13 +95,20 @@ export function DashboardView({ model }: { model: DashboardModel }) {
 
         <aside className="signal-column">
           <article className="panel performance-panel">
-            <span className="eyebrow">Collection signal</span>
+            <span className="eyebrow">Last 30 days</span>
             <div className="performance-heading">
               <CheckCircleIcon aria-hidden="true" />
-              <div><h2>Paid after reminders</h2><strong className="performance-value">{model.paidAfterReminders}</strong></div>
+              <div>
+                <h2>Recovery</h2>
+                <strong className="performance-value">
+                  {model.recoveryObservedCount === null ? 'Not available' : model.recoveryObservedCount.toLocaleString('en-AU')}
+                </strong>
+                <small>Invoices marked paid after an SMS</small>
+              </div>
             </div>
             <div className="signal-rule" aria-hidden="true"><span /><span /><span /></div>
-            <p>Invoices paid after at least one reminder was sent. This is correlation, not claimed attribution.</p>
+            <p>SMS payment-link tracking: <strong>Not enabled</strong></p>
+            <Link href="/reports" className="text-link recovery-report-link">View recovery reports</Link>
           </article>
           <article className="panel sync-panel">
             <span className="eyebrow">Latest sync</span>
