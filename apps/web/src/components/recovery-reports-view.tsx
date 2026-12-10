@@ -73,9 +73,9 @@ export function RecoveryReportsView({
           </div>
         </dl>
         <p className="recovery-note">
-          An invoice counts once if it is still marked paid in Xero and a confirmed SMS delivery came before
-          the first paid status we have on record. Payment may have happened earlier; this does not prove
-          the SMS led to payment.
+          An invoice counts once if it is still marked paid in Xero and a confirmed SMS for that invoice
+          was delivered before the first reminder closure recorded as paid. The customer may have paid earlier;
+          this does not prove the SMS led to payment.
         </p>
         <p className="recovery-note">
           <strong>SMS payment-link tracking:</strong>{' '}
@@ -88,7 +88,7 @@ export function RecoveryReportsView({
         <div className="panel__heading">
           <div>
             <h2 id="recovery-invoices-heading">Matched invoices</h2>
-            <p>Times are in {timeZone}. The paid column shows when AccountPulse first saw the paid status from Xero, not when the customer paid.</p>
+            <p>Times are in {timeZone}. The paid column shows when AccountPulse closed the reminder because Xero showed the invoice as paid, not when the customer paid.</p>
           </div>
         </div>
         {visibleTotal < report.total && (
@@ -102,7 +102,7 @@ export function RecoveryReportsView({
             {hasSyncHistory
               ? report.total === 0
                 ? isCurrent
-                  ? 'No invoices met both conditions in this period: a delivered SMS and a later paid status from Xero.'
+                  ? 'No invoices in this period had a delivered SMS followed by a reminder closed as paid.'
                   : 'No matches in the available Xero data for this period.'
                 : 'No invoices on this page. Choose a reporting period to start again.'
               : 'The report will be available after a successful Xero sync.'}
@@ -115,8 +115,8 @@ export function RecoveryReportsView({
                   <th scope="col">Invoice</th>
                   <th scope="col">Customer</th>
                   <th scope="col">First SMS delivered</th>
-                  <th scope="col">Paid status first seen</th>
-                  <th scope="col">SMS delivered before paid status</th>
+                  <th scope="col">Reminder closed as paid</th>
+                  <th scope="col">SMS delivered before closure</th>
                 </tr>
               </thead>
               <tbody>

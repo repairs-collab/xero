@@ -52,7 +52,7 @@ describe('RecoveryReportsView', () => {
     const markup = renderToStaticMarkup(<RecoveryReportsView {...props} />);
 
     expect(markup).not.toContain('Results may be incomplete');
-    expect(markup).toContain('No invoices met both conditions in this period: a delivered SMS and a later paid status from Xero.');
+    expect(markup).toContain('No invoices in this period had a delivered SMS followed by a reminder closed as paid.');
   });
 
   it('explains how many matching invoices can be viewed when the details list is capped', () => {
@@ -73,6 +73,9 @@ describe('RecoveryReportsView', () => {
     };
     const markup = renderToStaticMarkup(<RecoveryReportsView {...capped} />);
 
+    expect(markup).toContain('Reminder closed as paid</th>');
+    expect(markup).toContain('not when the customer paid');
+    expect(markup).not.toContain('Paid status first seen');
     expect(markup).toContain('the most recent 25,025 of 25,030 matches');
     expect(markup).toContain('1 to 1 of 25,025');
     expect(markup).not.toContain('1 to 1 of 25,030');
