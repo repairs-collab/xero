@@ -18,15 +18,15 @@ const model: DashboardModel = {
 };
 
 describe('dashboard support', () => {
-  it('shows a recovery count without misrepresenting the invoice face value or untracked SMS checkout as payments', () => {
+  it('shows the observed invoice count separately from disabled payment-link tracking', () => {
     const markup = renderToStaticMarkup(
       <DashboardView model={{ ...model, recoveryObservedCount: 7 }} />
     );
 
     expect(markup).toContain('Recovery');
-    expect(markup).toContain('Paid status observed after an SMS');
+    expect(markup).toContain('Invoices marked paid after an SMS');
     expect(markup).toContain('>7<');
-    expect(markup).toContain('Not tracked');
+    expect(markup).toContain('SMS payment-link tracking: <strong>Not enabled</strong>');
     expect(markup).toContain('href="/reports"');
     expect(markup).not.toContain('Recovered because of reminders');
   });

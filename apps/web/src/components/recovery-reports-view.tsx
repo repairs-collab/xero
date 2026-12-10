@@ -44,7 +44,7 @@ export function RecoveryReportsView({
         <div>
           <span className="eyebrow">Collections reporting</span>
           <h1>Recovery reports</h1>
-          <p>See which invoices AccountPulse observed as paid following a delivered SMS reminder.</p>
+          <p>See which invoices Xero showed as paid after an SMS reminder was delivered.</p>
         </div>
         <nav className="recovery-range" aria-label="Recovery reporting period">
           <Link className={days === 30 ? 'button button--primary' : 'button'} href={reportHref(30, 1)} aria-current={days === 30 ? 'page' : undefined}>Last 30 days</Link>
@@ -67,24 +67,20 @@ export function RecoveryReportsView({
           </p>
         )}
         <dl className="recovery-metrics">
-          <div>
-            <dt>Paid status observed after an SMS</dt>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <dt>Invoices marked paid after an SMS</dt>
             <dd>{hasSyncHistory ? quantity.format(report.total) : 'Not available'}</dd>
-          </div>
-          <div>
-            <dt>Paid through SMS checkout</dt>
-            <dd>Not tracked</dd>
-          </div>
-          <div>
-            <dt>Payment amounts</dt>
-            <dd>Not available</dd>
           </div>
         </dl>
         <p className="recovery-note">
-          For each currently paid invoice, this report uses the first retained paid-status observation
-          and only counts SMS reminders the provider confirmed as delivered before that observation.
-          Xero may have recorded payment earlier. This does not prove the SMS caused a payment or was used to pay.
-          The report does not have payment transaction amounts or link-opening data.
+          An invoice counts once if it is still marked paid in Xero and a confirmed SMS delivery came before
+          the first paid status we have on record. Payment may have happened earlier; this does not prove
+          the SMS led to payment.
+        </p>
+        <p className="recovery-note">
+          <strong>SMS payment-link tracking:</strong>{' '}
+          <span className="status-chip status-chip--muted">Not enabled</span>
+          {' '}The report cannot tell whether the customer used the SMS link or how much they paid.
         </p>
       </section>
 
@@ -92,7 +88,7 @@ export function RecoveryReportsView({
         <div className="panel__heading">
           <div>
             <h2 id="recovery-invoices-heading">Matched invoices</h2>
-            <p>Showing the Xero paid status observed in AccountPulse, not the actual payment time ({timeZone}).</p>
+            <p>Times are in {timeZone}. The paid column shows when AccountPulse first saw the paid status from Xero, not when the customer paid.</p>
           </div>
         </div>
         {visibleTotal < report.total && (
@@ -106,8 +102,8 @@ export function RecoveryReportsView({
             {hasSyncHistory
               ? report.total === 0
                 ? isCurrent
-                  ? 'No invoices match this period.'
-                  : 'No invoices match this period in the available data.'
+                  ? 'No invoices met both conditions in this period: a delivered SMS and a later paid status from Xero.'
+                  : 'No matches in the available Xero data for this period.'
                 : 'No invoices on this page. Choose a reporting period to start again.'
               : 'The report will be available after a successful Xero sync.'}
           </p>
@@ -119,8 +115,8 @@ export function RecoveryReportsView({
                   <th scope="col">Invoice</th>
                   <th scope="col">Customer</th>
                   <th scope="col">First SMS delivered</th>
-                  <th scope="col">Paid status observed</th>
-                  <th scope="col">SMS delivered before observation</th>
+                  <th scope="col">Paid status first seen</th>
+                  <th scope="col">SMS delivered before paid status</th>
                 </tr>
               </thead>
               <tbody>

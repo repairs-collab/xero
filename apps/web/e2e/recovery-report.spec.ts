@@ -13,17 +13,19 @@ test('recovery counts agree with Overview and expand to 90 days without inventin
   const overview = page.locator('article').filter({
     has: page.getByRole('heading', { name: 'Recovery', exact: true })
   });
+  await expect(overview.getByText('Invoices marked paid after an SMS', { exact: true })).toBeVisible();
   await expect(overview.getByText('1', { exact: true })).toBeVisible();
-  const reportLink = page.getByRole('link', { name: 'Reports', exact: true });
-  await expect(reportLink).toBeVisible();
-  await reportLink.click();
+  await expect(overview.getByText('Not enabled', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Reports', exact: true })).toBeVisible();
+  await overview.getByRole('link', { name: 'View recovery reports' }).click();
 
   await expect(page).toHaveURL(/\/reports(?:\?|$)/);
   await expect(page.getByRole('heading', { name: 'Recovery reports', exact: true })).toBeVisible();
   const summary = page.getByRole('region', { name: 'Recovery summary' });
+  await expect(summary.getByText('Invoices marked paid after an SMS', { exact: true })).toBeVisible();
   await expect(summary.getByText('1', { exact: true })).toBeVisible();
-  await expect(summary.getByText('Paid through SMS checkout', { exact: true })).toBeVisible();
-  await expect(summary.getByText('Not tracked', { exact: true })).toBeVisible();
+  await expect(summary.getByText('SMS payment-link tracking:', { exact: true })).toBeVisible();
+  await expect(summary.getByText('Not enabled', { exact: true })).toBeVisible();
   const recentInvoice = page.getByRole('link', { name: 'INV-RECOVERY-RECENT' });
   const olderInvoice = page.getByRole('link', { name: 'INV-RECOVERY-OLDER' });
   await expect(recentInvoice).toHaveAttribute('href', /^\/invoices\//);

@@ -28,7 +28,7 @@ describe('DashboardView', () => {
     expect(html).toContain('Awaiting approval');
     expect(html).toContain('Today&#x27;s action ledger');
     expect(html).toContain('Review reminders');
-    expect(html).toContain('Paid status observed after an SMS');
+    expect(html).toContain('Invoices marked paid after an SMS');
     expect(html).not.toContain('Recovered because of reminders');
     expect(html).toContain('Xero sync up to date');
     expect(html).toContain('AccountPulse messaging ready');

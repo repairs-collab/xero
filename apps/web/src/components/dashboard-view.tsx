@@ -103,11 +103,11 @@ export function DashboardView({ model }: { model: DashboardModel }) {
                 <strong className="performance-value">
                   {model.recoveryObservedCount === null ? 'Not available' : model.recoveryObservedCount.toLocaleString('en-AU')}
                 </strong>
-                <small>Paid status observed after an SMS</small>
+                <small>Invoices marked paid after an SMS</small>
               </div>
             </div>
             <div className="signal-rule" aria-hidden="true"><span /><span /><span /></div>
-            <p>Paid through SMS checkout: <strong>Not tracked</strong></p>
+            <p>SMS payment-link tracking: <strong>Not enabled</strong></p>
             <Link href="/reports" className="text-link recovery-report-link">View recovery reports</Link>
           </article>
           <article className="panel sync-panel">
