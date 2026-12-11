@@ -8,7 +8,7 @@ const { getOrganisationDetail, getSubscriptionService } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../../server/platform-page-authorization.js', () => ({
-  requirePlatformOwnerPage: async () => ({ userId: 'owner-1' })
+  requirePlatformOwnerPage: () => Promise.resolve({ userId: 'owner-1' })
 }));
 vi.mock('../../../../server/platform-admin-service.js', () => ({
   getPlatformAdminService: () => ({ getOrganisationDetail })
@@ -84,9 +84,8 @@ describe('platform organisation details', () => {
     'shows customer users for %s without a subscription',
     async (edition) => {
       getSubscriptionService.mockResolvedValue({
-        getDirectDebitOwnerSnapshot: async () => {
-          throw new Error('SUBSCRIPTION_NOT_FOUND');
-        }
+        getDirectDebitOwnerSnapshot: () =>
+          Promise.reject(new Error('SUBSCRIPTION_NOT_FOUND'))
       });
 
       const markup = await renderOrganisation({ ...organisation, edition });
@@ -101,7 +100,7 @@ describe('platform organisation details', () => {
   it('keeps direct debit operations visible for a Solo organisation with a subscription', async () => {
     const now = new Date('2026-12-11T00:00:00Z');
     getSubscriptionService.mockResolvedValue({
-      getDirectDebitOwnerSnapshot: async () => ({
+      getDirectDebitOwnerSnapshot: () => Promise.resolve({
         organisationId: organisation.id,
         billingCadence: 'MONTHLY',
         initialCardInvoiceId: 'in_example',
