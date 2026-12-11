@@ -47,9 +47,13 @@ export default async function PlatformOrganisationPage({
     organisationId
   );
   if (!detail) notFound();
-  const directDebit = await (
-    await getSubscriptionService()
-  ).getDirectDebitOwnerSnapshot(session, organisationId);
+  const directDebit =
+    detail.edition === 'SOLO' && detail.subscription !== null
+      ? await (await getSubscriptionService()).getDirectDebitOwnerSnapshot(
+          session,
+          organisationId
+        )
+      : null;
   const feedbackCode = first(query.result);
   return (
     <PlatformOrganisationDetailView
